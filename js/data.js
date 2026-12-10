@@ -20,7 +20,7 @@ var CARS = [
     id: 'flitzer', name: 'Flitzer', type: 'Kleinwagen', emoji: '🚗',
     desc: 'Wendig und spritzig: zieht blitzschnell los und klebt in den Kurven.',
     stats: { Tempo: 2, Beschleunigung: 5, Kurven: 5, Gelände: 2, Gewicht: 1 },
-    phys: { top: 340, accel: 370, brake: 620, turn: 2.85, grip: 7.6, offroad: 0.48, mass: 0.8 },
+    phys: { top: 340, accel: 370, brake: 620, turn: 2.95, grip: 7.6, offroad: 0.48, mass: 0.8 },
     len: 26, wid: 15
   },
   {
@@ -124,6 +124,7 @@ var TrackGeo = (function () {
       s[r].k = da / (6 * STEP);
     }
     track.geo = { s: s, N: N, len: N * STEP, step: STEP, half: HALF, runoff: RUNOFF };
+    track.geo.features = makeFeatures(track, track.geo);
     return track.geo;
   }
 
@@ -135,6 +136,48 @@ var TrackGeo = (function () {
     var a1 = lerp(p0, p1, t0, t1), a2 = lerp(p1, p2, t1, t2), a3 = lerp(p2, p3, t2, t3);
     var b1 = lerp(a1, a2, t0, t2), b2 = lerp(a2, a3, t1, t3);
     return lerp(b1, b2, t1, t2);
+  }
+
+  /* Turbofelder und Sprungrampen: automatisch auf geraden Stücken verteilt
+   * (eigene Positionen gehen über track.features: [{ type: 'boost'|'ramp', at: 0..1, side: -1|1 }]).
+   * Jedes Feld liegt auf einer Straßenhälfte – man kann es mitnehmen oder auslassen. */
+  var FEAT = { boost: { len: 8, hw: 15 }, ramp: { len: 7, hw: 15 } };
+  function makeFeatures(track, geo) {
+    var s = geo.s, N = geo.N, out = [];
+    function mk(type, i, side) {
+      return { type: type, i: ((i % N) + N) % N, len: FEAT[type].len, hw: FEAT[type].hw, off: side * 17 };
+    }
+    if (track.features) {
+      track.features.forEach(function (f) { out.push(mk(f.type, Math.round(f.at * N), f.side || 1)); });
+      return out;
+    }
+    function straight(i, back, ahead, lim) {
+      for (var k = -back; k <= ahead; k++) if (Math.abs(s[((i + k) % N + N) % N].k) > lim) return false;
+      return true;
+    }
+    function cdist(a, b) { var d = Math.abs(a - b) % N; return Math.min(d, N - d); }
+    function free(i, min) {
+      if (i > N - 70 || i < 45) return false;               // nicht an Start und Startaufstellung
+      for (var u = 0; u < out.length; u++) if (cdist(out[u].i, i) < min) return false;
+      return true;
+    }
+    function pick(type, frac, test, side) {
+      var best = -1, bd = 1e9;
+      for (var i = 0; i < N; i += 2) {
+        if (!test(i) || !free(i, 70)) continue;
+        var d = cdist(i, Math.round(frac * N));
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (best >= 0 && bd < N * 0.3) out.push(mk(type, best, side));
+    }
+    var rampOk = function (i) { return straight(i, 5, 42, 0.0032); };
+    var boostOk = function (i) { return straight(i, 4, 22, 0.003); };
+    pick('ramp', 0.35, rampOk, -1);
+    if (N > 700) pick('ramp', 0.8, rampOk, 1);
+    pick('boost', 0.15, boostOk, 1);
+    pick('boost', 0.55, boostOk, -1);
+    pick('boost', 0.9, boostOk, 1);
+    return out;
   }
 
   /* Nächster Punkt auf der Mittellinie, nur in der Nähe von hint gesucht

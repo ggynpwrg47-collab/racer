@@ -116,6 +116,7 @@ var View3D = (function () {
 
     buildWalls(geo, track, th);
     buildStart(geo);
+    buildFeatures(geo);
     buildDeco(track, geo, th);
 
     // Staub
@@ -169,6 +170,52 @@ var View3D = (function () {
     g.setAttribute('color', new T.Float32BufferAttribute(cols, 3));
     g.computeVertexNormals();
     scene.add(new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })));
+  }
+
+  // Rampen als Holzkeile, Turbofelder mit wandernden Leuchtpfeilen
+  var boostTex = null, boostMats = [];
+  function buildFeatures(geo) {
+    boostMats = [];
+    (geo.features || []).forEach(function (f) {
+      var r = Draw.featureRect(geo, f);
+      if (f.type === 'ramp') {
+        var H = 9, sh = new T.Shape();
+        sh.moveTo(-r.l / 2, 0); sh.lineTo(r.l / 2, H); sh.lineTo(r.l / 2, 0); sh.closePath();
+        var g = new T.ExtrudeGeometry(sh, { depth: r.w, bevelEnabled: false });
+        g.translate(0, 0, -r.w / 2);
+        var m = new T.Mesh(g, [lambert('#c98b4f'), lambert('#8a5a2b')]);
+        m.position.set(r.x, 0, r.y);
+        m.rotation.y = -r.a;
+        scene.add(m);
+        // gelb-schwarze Kante
+        var edge = new T.Mesh(new T.BoxGeometry(1.2, H, r.w), lambert('#ffd23f'));
+        edge.position.set(r.l / 2 - 0.6, H / 2, 0);
+        m.add(edge);
+      } else {
+        if (!boostTex) {
+          var c = document.createElement('canvas');
+          c.width = 64; c.height = 32;
+          var x = c.getContext('2d');
+          x.fillStyle = 'rgba(255,255,255,0)';
+          x.clearRect(0, 0, 64, 32);
+          x.fillStyle = 'rgba(255,250,210,0.95)';
+          x.beginPath(); x.moveTo(8, 4); x.lineTo(30, 16); x.lineTo(8, 28); x.lineTo(18, 28); x.lineTo(40, 16); x.lineTo(18, 4); x.closePath(); x.fill();
+          boostTex = canvasTex(c);
+          boostTex.wrapS = T.RepeatWrapping;
+        }
+        var t = boostTex.clone();
+        t.needsUpdate = true;
+        t.wrapS = T.RepeatWrapping;
+        t.repeat.set(3, 1);
+        var mat = new T.MeshBasicMaterial({ map: t, transparent: true, blending: T.AdditiveBlending, depthWrite: false });
+        boostMats.push(mat);
+        var pl = new T.Mesh(new T.PlaneGeometry(r.l, r.w), mat);
+        pl.rotation.x = -Math.PI / 2;
+        pl.rotation.z = -r.a;
+        pl.position.set(r.x, 0.5, r.y);
+        scene.add(pl);
+      }
+    });
   }
 
   // Startbogen mit Zielflagge
@@ -447,12 +494,28 @@ var View3D = (function () {
     sh.rotation.x = -Math.PI / 2;
     sh.position.set(-1, 0.35, 1);
     g.add(sh);
+    // Auspuffflammen
+    var flames = new T.Group();
+    var fo = new T.MeshBasicMaterial({ color: col('#ff7a1a'), transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false });
+    var fi = new T.MeshBasicMaterial({ color: col('#fff3a0'), transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false });
+    var ey = def.id === 'brummer' ? 5.5 : 4;
+    [-W / 4, W / 4].forEach(function (zz) {
+      var outer = new T.Mesh(new T.ConeGeometry(1.8, 10, 8), fo);
+      outer.rotation.z = Math.PI / 2;           // Spitze nach hinten
+      outer.position.set(-L / 2 - 5, ey, zz);
+      var inner = new T.Mesh(new T.ConeGeometry(0.9, 6, 6), fi);
+      inner.rotation.z = Math.PI / 2;
+      inner.position.set(-L / 2 - 3, ey, zz);
+      flames.add(outer); flames.add(inner);
+    });
+    flames.visible = false;
+    body.add(flames);
     // Namensschild
     var label = makeLabel(c.name, color);
     label.position.set(0, def.id === 'brummer' ? 26 : 20, 0);
     g.add(label);
     scene.add(g);
-    return { group: g, body: body, wheels: wheels, fronts: fronts, brakeMat: brakeMat, label: label, roll: 0 };
+    return { group: g, body: body, wheels: wheels, fronts: fronts, brakeMat: brakeMat, label: label, roll: 0, shadow: sh, flames: flames, pitch: 0 };
   }
 
   function makeLabel(text, color) {
@@ -483,7 +546,19 @@ var View3D = (function () {
       var o = cars[c.id];
       if (!o) o = cars[c.id] = makeCar(c);
       seen[c.id] = true;
-      o.group.position.set(c.x, 0, c.y);
+      o.group.position.set(c.x, c.z || 0, c.y);
+      o.shadow.position.y = 0.35 - (c.z || 0);          // Schatten bleibt am Boden
+      o.shadow.material.opacity = Math.max(0.25, 1 - (c.z || 0) / 80);
+      // im Sprung: Nase hebt sich beim Steigen und senkt sich beim Fallen
+      var tp = c.air ? Math.max(-0.35, Math.min(0.35, (c.vz || 0) / Math.max(150, c.speed) * 0.8)) : 0;
+      o.pitch += (tp - o.pitch) * Math.min(1, dt * 10);
+      o.body.rotation.z = o.pitch;
+      o.flames.visible = !!c.flame;
+      if (c.flame) {
+        var fs = (c.boostT > 0 ? 1.7 : 1) * (0.7 + Math.random() * 0.6);
+        o.flames.scale.set(fs, 1, 1);
+        o.flames.position.x = -(fs - 1) * c.def.len * 0.12;
+      }
       o.group.rotation.y = -c.a;
       // Räder drehen, Vorderräder lenken, Karosserie neigt sich in Kurven
       var vf = c.vx * Math.cos(c.a) + c.vy * Math.sin(c.a);
@@ -498,6 +573,9 @@ var View3D = (function () {
     Object.keys(cars).forEach(function (id) {
       if (!seen[id]) { scene.remove(cars[id].group); delete cars[id]; }
     });
+    // Turbopfeile laufen
+    var now = performance.now() / 1000;
+    boostMats.forEach(function (m) { m.map.offset.x = -(now * 2.2 % 1); m.opacity = 0.65 + Math.sin(now * 8) * 0.25; });
     // Staub neben der Straße
     var d = dust.userData, list = d.list;
     race.cars.forEach(function (c) {

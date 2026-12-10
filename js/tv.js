@@ -153,7 +153,7 @@
           net.send(cid, { t: 'full' });
           return;
         }
-        p = { id: pid, points: 0, wins: 0, color: freeColor(), car: 'flitzer', input: { s: 0, g: 0, b: 0 }, fresh: true };
+        p = { id: pid, points: 0, wins: 0, color: freeColor(), car: 'flitzer', sens: 0, input: { s: 0, g: 0, b: 0 }, fresh: true };
         players.push(p);
         Sound.join();
       }
@@ -179,8 +179,14 @@
     if (t === 'in') {
       var inp = player.input;
       inp.s = Math.max(-1, Math.min(1, +msg.s || 0));
-      inp.g = msg.g ? 1 : 0;
+      inp.g = Math.max(0, Math.min(1, +msg.g || 0));     // Teilgas 0..1
       inp.b = msg.b ? 1 : 0;
+      return;
+    }
+    if (t === 'opt') {
+      player.sens = [0, 1, 2].indexOf(msg.sens) >= 0 ? msg.sens : 0;
+      var oc = carOf(player.id);
+      if (oc) oc.sens = player.sens;
       return;
     }
     if (t === 'car') {
@@ -243,7 +249,8 @@
       net.send(p.connId, {
         t: 'rs', ph: race.phase, cd: Math.ceil(race.countdown), pos: c.pos, n: race.cars.length,
         lap: Math.max(1, Math.min(c.lap, race.laps)), laps: race.laps, fin: c.finished,
-        last: c.lastLap, best: c.bestLap, onRoad: c.onRoad, paused: paused
+        last: c.lastLap, best: c.bestLap, onRoad: c.onRoad, paused: paused,
+        air: c.air, boost: c.boostT > 0, rev: c.reversing
       });
     });
   }
@@ -257,7 +264,7 @@
     humans.sort(function (a, b) { return a.points - b.points; });
     var entrants = humans.map(function (p) {
       p.input = { s: 0, g: 0, b: 0 };
-      return { id: p.id, name: p.name, avatar: p.avatar, color: p.color, car: p.car, bot: false };
+      return { id: p.id, name: p.name, avatar: p.avatar, color: p.color, car: p.car, sens: p.sens, bot: false };
     });
     var nb = Math.min(settings.bots, MAX_PLAYERS - entrants.length);
     var used = entrants.map(function (e) { return e.color; });
@@ -396,6 +403,14 @@
         if (e.car.pos === 1 || race.cars.filter(function (c) { return c.finished; }).length === 1) {
           showBanner('🏁 ' + esc(e.car.name) + ' gewinnt!', 2600, 'win');
         }
+      } else if (e.type === 'boost') {
+        Sound.boost();
+        buzzPhone(e.car, 60);
+      } else if (e.type === 'jump') {
+        Sound.jump();
+      } else if (e.type === 'land') {
+        Sound.land(e.s);
+        buzzPhone(e.car, Math.min(140, 40 + e.s / 4));
       } else if (e.type === 'bump') {
         var now = performance.now();
         if (now - lastBumpSound > 120) { lastBumpSound = now; Sound.bump(e.s); }
@@ -439,6 +454,11 @@
   function chaseIds() {
     var ids = race.cars.filter(function (c) { return !c.bot; }).map(function (c) { return c.id; });
     return ids.length <= 4 ? ids : [];
+  }
+
+  function buzzPhone(c, s) {
+    var p = !c.bot && getPlayer(c.id);
+    if (p && p.connId) net.send(p.connId, { t: 'bump', s: s * 4 });
   }
 
   /* ------------------------------------------------------------ Zeichnen */
@@ -543,7 +563,20 @@
     ctx.globalAlpha = 1;
     var cars = race.cars.slice().sort(function (a, b) { return (b.finished ? 1 : 0) - (a.finished ? 1 : 0) || b.pos - a.pos; });
     cars.forEach(function (c) {
-      Draw.drawCar(ctx, c.def, c.color, c.x, c.y, c.a, { brake: c.braking, alpha: c.finished && phase === 'race' ? 0.5 : 1 });
+      var al = c.finished && phase === 'race' ? 0.5 : 1;
+      if (c.z > 0) {                      // im Sprung: Schatten am Boden, Auto größer
+        ctx.globalAlpha = 0.25 * al;
+        ctx.fillStyle = '#000';
+        ctx.beginPath(); ctx.ellipse(c.x + c.z * 0.25, c.y + c.z * 0.35, c.def.len / 2, c.def.wid / 2, c.a, 0, 7); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      if (c.boostT > 0) {                 // Turbo-Schimmer
+        ctx.globalAlpha = Math.min(1, c.boostT) * 0.45 * al;
+        ctx.fillStyle = '#ffb300';
+        ctx.beginPath(); ctx.ellipse(c.x, c.y, c.def.len * 0.8, c.def.wid * 0.9, c.a, 0, 7); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      Draw.drawCar(ctx, c.def, c.color, c.x, c.y, c.a, { brake: c.braking, alpha: al, flame: c.flame ? (c.boostT > 0 ? 1.6 : 1) : 0, scale: 1 + c.z / 70 });
     });
     // Namensschilder
     ctx.font = '800 12px "Nunito", "Segoe UI", system-ui, sans-serif';
@@ -551,7 +584,7 @@
     ctx.textBaseline = 'middle';
     cars.forEach(function (c) {
       var label = c.name;
-      var w = ctx.measureText(label).width + 10, x = c.x, y = c.y - 24;
+      var w = ctx.measureText(label).width + 10, x = c.x, y = c.y - 24 - c.z * 0.4;
       ctx.globalAlpha = c.finished && phase === 'race' ? 0.5 : 0.92;
       ctx.fillStyle = c.color;
       Draw.rrect(ctx, x - w / 2, y - 8, w, 16, 8);

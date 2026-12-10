@@ -24,7 +24,11 @@ Läuft komplett im Browser, ohne eigenen Server und ohne App-Installation (gleic
 Das Rennen endet, wenn alle im Ziel sind, spätestens **25 Sekunden nach dem Sieger**.
 
 **Steuerung am Handy** (am besten quer halten):
-- **Tasten:** links ◀ ▶ lenken, rechts Bremse und Gas. Bremse im Stand = rückwärts.
+- **Tasten:** links ◀ ▶ lenken, rechts Bremse und Gas.
+- **Stufenlos Gas geben:** Daumen oben auf dem Gas-Feld = Vollgas (🔥), weiter unten = weniger Gas.
+  Bei Vollgas kommen Flammen aus dem Auspuff.
+- **Rückwärts:** Bremse gedrückt halten. Erst bremst das Auto, im Stand fährt es dann rückwärts.
+- **Lenkung Sanft / Normal / Direkt:** über 🎚 oben im Controller oder in der Lobby. Voreingestellt ist *Sanft*.
 - **Neigen:** Handy wie ein Lenkrad drehen (falls die Richtung nicht stimmt: „↔ Richtung umkehren“).
 - **Auto-Gas:** Das Auto gibt selbst Gas, man lenkt und bremst nur. Gut für Kinder.
 - ⏸ pausiert das Rennen für alle, ⛶ schaltet auf Vollbild. Bei Zusammenstößen vibriert das Handy.
@@ -43,6 +47,10 @@ Die Werte sind so abgestimmt, dass alle drei auf den Strecken ähnlich schnelle 
 hängt von Strecke und Fahrstil ab.
 
 ## Strecken
+
+Auf jeder Strecke liegen **Turbo-Felder** (orange Pfeile: kurzer Schub über die Höchstgeschwindigkeit hinaus)
+und kleine **Rampen** (Holzkeile: mit Tempo drüberfahren und springen, in der Luft lenkt man nicht).
+Liegt man neben der Strecke, zeigt das Handy den echten Untergrund an (Gras, Sand, Gehweg, Tiefschnee).
 
 | Strecke | |
 |---|---|

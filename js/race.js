@@ -34,7 +34,8 @@ var Race = (function () {
         lapStart: 0, lastLap: null, bestLap: null,
         finished: false, finishT: null, place: 0, pos: k + 1,
         input: { s: 0, g: 0, b: 0 }, active: true,
-        onRoad: true, slip: 0, speed: 0, braking: false, bumpT: 0
+        onRoad: true, slip: 0, speed: 0, braking: false, bumpT: 0,
+        z: 0, vz: 0, air: false, boostT: 0, flame: false, reversing: false, gas: 0, sens: e.sens
       });
     });
     updateRanking(race);
@@ -73,48 +74,78 @@ var Race = (function () {
     checkEnd(race);
   }
 
+  // Lenkgeschwindigkeit je nach Einstellung am Handy (0 = sanft, 1 = normal, 2 = direkt)
+  var STEER_RATE = [2.3, 3.6, 6.0];
+  var GRAVITY = 1000;
+  var BOOST_TIME = 1.3;
+
   function stepCar(race, c, dt, inp) {
     var P = c.phys, geo = race.geo, track = race.track;
     var gas = clamp(+inp.g || 0, 0, 1), brake = clamp(+inp.b || 0, 0, 1);
     var target = clamp(+inp.s || 0, -1, 1);
-    // Lenkung weich nachführen (bei Tasten wichtig)
-    var rate = 7 * dt;
+    // Lenkung weich nachführen; zurück zur Mitte geht schneller als einlenken
+    var rate = (c.bot ? 7 : STEER_RATE[c.sens == null ? 0 : c.sens]) * dt;
+    if (Math.abs(target) < Math.abs(c.steer) || target * c.steer < 0) rate *= 1.8;
     c.steer += clamp(target - c.steer, -rate, rate);
 
-    var surf = c.onRoad ? 1 : P.offroad;
     var fx = Math.cos(c.a), fy = Math.sin(c.a), rx = -fy, ry = fx;
     var vf = c.vx * fx + c.vy * fy, vl = c.vx * rx + c.vy * ry;
-    var top = P.top * surf;
+    c.boostT = Math.max(0, (c.boostT || 0) - dt);
+    var boost = c.boostT > 0;
 
-    if (brake > 0 && vf > 8) {
-      vf = Math.max(0, vf - P.brake * brake * dt);
-    } else if (brake > 0 && !gas) {
-      vf = Math.max(-110, vf - P.accel * 0.55 * brake * dt);     // rückwärts
-    } else if (gas > 0) {
-      if (vf < 0) vf = Math.min(0, vf + P.brake * dt);
-      else if (vf < top) vf = Math.min(top, vf + P.accel * gas * (1 - 0.6 * vf / top) * dt);
+    if (c.air) {
+      // in der Luft: kein Gas, keine Lenkung, keine Haftung – nur fliegen
+      c.vz -= GRAVITY * dt;
+      c.z += c.vz * dt;
+      if (c.z <= 0) {
+        c.z = 0; c.air = false;
+        if (c.vz < -150) race.events.push({ type: 'land', car: c, s: -c.vz });
+        c.vz = 0;
+        vl *= 0.5;
+      }
+      c.vx = fx * vf + rx * vl;
+      c.vy = fy * vf + ry * vl;
+      c.flame = boost;
+      c.braking = false;
+      c.reversing = false;
+    } else {
+      var surf = c.onRoad ? 1 : P.offroad;
+      var top = P.top * surf * (boost ? 1.35 : 1);
+      // Teilgas: weniger Gas = niedrigeres Wunschtempo und sanfteres Anziehen
+      var want = top * (0.25 + 0.75 * gas);
+      var acc = P.accel * (0.45 + 0.55 * gas) * (boost ? 2.2 : 1);
+      if (brake > 0 && vf > 8) {
+        vf = Math.max(0, vf - P.brake * brake * dt);
+      } else if (brake > 0 && !gas) {
+        vf = Math.max(-115, vf - P.accel * 0.55 * brake * dt);     // Bremse im Stand = rückwärts
+      } else if (gas > 0) {
+        if (vf < 0) vf = Math.min(0, vf + P.brake * dt);
+        else if (vf < want) vf = Math.min(want, vf + acc * (1 - 0.6 * vf / top) * dt);
+        else if (vf > want) vf = Math.max(want, vf - 90 * dt);        // vom Gas gehen: langsam ausrollen
+      }
+      if (vf > top) vf -= (vf - top) * 2.6 * dt;                     // ins Gras: abbremsen
+      if (!gas && !(brake > 0)) {                                      // ausrollen
+        var roll = (55 + (c.onRoad ? 0 : 180)) * dt;
+        vf = Math.abs(vf) <= roll ? 0 : vf - Math.sign(vf) * roll;
+      }
+      // Seitenhaftung: Rest-Seitengeschwindigkeit = Rutschen/Driften
+      var grip = P.grip * (track.grip || 1) * (c.onRoad ? 1 : 0.85);
+      vl *= Math.exp(-grip * dt);
+      // Drehen – nur bei Fahrt, rückwärts umgekehrt, bei hohem Tempo deutlich ruhiger
+      var sp = Math.abs(vf);
+      var turn = P.turn * clamp(sp / 70, 0, 1) * (1 - 0.4 * clamp(vf / P.top, 0, 1)) * (vf < 0 ? -1 : 1);
+      c.vx = fx * vf + rx * vl;
+      c.vy = fy * vf + ry * vl;
+      c.a = angDiff(c.a + c.steer * turn * dt);
+      c.braking = brake > 0 && vf > 8;
+      c.reversing = vf < -5;
+      c.flame = (gas >= 0.95 && vf > 20 && !c.reversing) || boost;
     }
-    if (vf > top) vf -= (vf - top) * 2.6 * dt;                     // ins Gras: abbremsen
-    if (!gas && !(brake > 0)) {                                      // ausrollen
-      var roll = (55 + (c.onRoad ? 0 : 180)) * dt;
-      vf = Math.abs(vf) <= roll ? 0 : vf - Math.sign(vf) * roll;
-    }
-
-    // Seitenhaftung: Rest-Seitengeschwindigkeit = Rutschen/Driften
-    var grip = P.grip * (track.grip || 1) * (c.onRoad ? 1 : 0.85);
-    vl *= Math.exp(-grip * dt);
     c.slip = Math.abs(vl);
-
-    // Drehen – nur bei Fahrt, rückwärts umgekehrt, bei Vollgas etwas ruhiger
-    var sp = Math.abs(vf);
-    var turn = P.turn * clamp(sp / 70, 0, 1) * (1 - 0.28 * clamp(vf / P.top, 0, 1)) * (vf < 0 ? -1 : 1);
-    c.vx = fx * vf + rx * vl;
-    c.vy = fy * vf + ry * vl;
-    c.a = angDiff(c.a + c.steer * turn * dt);
+    c.gas = gas;
     c.x += c.vx * dt;
     c.y += c.vy * dt;
     c.speed = Math.hypot(c.vx, c.vy);
-    c.braking = brake > 0 && vf > 8;
 
     // Wo auf der Strecke?
     var prevSeg = c.seg;
@@ -123,6 +154,7 @@ var Race = (function () {
     c.u = loc.u;
     c.onRoad = loc.dist < geo.half + 3;
     c.bumpT = Math.max(0, c.bumpT - dt);
+    if (!c.air) features(race, c, loc);
 
     // Begrenzung am Ende der Auslaufzone
     var maxD = geo.half + geo.runoff - c.def.wid / 2;
@@ -144,6 +176,30 @@ var Race = (function () {
     if (prevSeg > N * 0.75 && c.seg < N * 0.25) lineCrossed(race, c, 1);
     else if (prevSeg < N * 0.25 && c.seg > N * 0.75) lineCrossed(race, c, -1);
     c.prog = c.lap * N + c.seg + c.u;
+  }
+
+  // Turbofeld oder Rampe unter dem Auto?
+  function features(race, c, loc) {
+    var geo = race.geo, N = geo.N, list = geo.features || [];
+    for (var k = 0; k < list.length; k++) {
+      var f = list[k];
+      var di = (c.seg - f.i + N) % N;
+      if (di > f.len || Math.abs(loc.d - f.off) > f.hw + 3) continue;
+      var vf = c.vx * Math.cos(c.a) + c.vy * Math.sin(c.a);
+      if (f.type === 'boost') {
+        if (c.boostT < BOOST_TIME - 0.3) {
+          if (c.boostT <= 0) race.events.push({ type: 'boost', car: c });
+          c.boostT = BOOST_TIME;
+          var kick = Math.max(0, Math.min(140, c.phys.top * 1.25 - vf));      // kräftiger Schub nach vorn
+          c.vx += Math.cos(c.a) * kick; c.vy += Math.sin(c.a) * kick;
+        }
+      } else if (f.type === 'ramp' && vf > 90) {
+        c.air = true;
+        c.vz = vf * 0.72;
+        c.z = 0.1;
+        race.events.push({ type: 'jump', car: c });
+      }
+    }
   }
 
   function lineCrossed(race, c, dir) {
@@ -185,10 +241,10 @@ var Race = (function () {
     var cars = race.cars;
     for (var i = 0; i < cars.length; i++) {
       var a = cars[i];
-      if (a.finished) continue;
+      if (a.finished || a.air) continue;
       for (var j = i + 1; j < cars.length; j++) {
         var b = cars[j];
-        if (b.finished) continue;
+        if (b.finished || b.air) continue;
         if (Math.abs(a.x - b.x) > 40 || Math.abs(a.y - b.y) > 40) continue;
         var ca = circles(a), cb = circles(b), ra = a.def.wid / 2 + 1, rb = b.def.wid / 2 + 1;
         var best = null;
@@ -259,7 +315,7 @@ var Race = (function () {
     for (var k = 2; k < ahead; k += 2) maxK = Math.max(maxK, Math.abs(s[(c.seg + k) % N].k));
     // höchste Kurvengeschwindigkeit: Lenkrate reicht für Radius R, Haftung bremst zusätzlich
     var R = 1 / Math.max(maxK, 1e-4), P = c.phys, g = P.grip * (race.track.grip || 1);
-    var cap = P.turn * R / (1 + 0.28 * P.turn * R / P.top);
+    var cap = P.turn * R / (1 + 0.4 * P.turn * R / P.top);
     var safe = cap * Math.min(1, 0.7 + 0.04 * g) * skill;
     var limit = c.phys.top * skill;
     var gas = sp < Math.min(safe, limit) ? 1 : 0;
@@ -269,5 +325,5 @@ var Race = (function () {
     return { s: steer, g: gas, b: brake };
   }
 
-  return { create: create, step: step, COUNTDOWN: COUNTDOWN };
+  return { create: create, step: step, botInput: botInput, COUNTDOWN: COUNTDOWN };
 })();

@@ -24,8 +24,11 @@
   var opts = {
     steer: store.get('steer') || 'buttons',     // buttons | tilt
     autoGas: store.get('autogas') === '1',
-    invert: store.get('invert') === '1'
+    invert: store.get('invert') === '1',
+    sens: Math.max(0, Math.min(2, parseInt(store.get('sens') || '0', 10) || 0))   // 0 sanft · 1 normal · 2 direkt
   };
+  var SENS_LABEL = ['Sanft', 'Normal', 'Direkt'];
+  var SURFACE = { grass: 'Gras!', desert: 'Sand!', city: 'Gehweg!', snow: 'Tiefschnee!', beach: 'Sand!' };
   var link = null;
   var state = null;      // letzter 'state' vom TV
   var rs = null;         // letzter Rennstatus
@@ -35,6 +38,7 @@
   var screen = '';       // aktuell aufgebauter Bildschirm
   var keys = {};         // gedrückte Controller-Tasten L R G B
   var tilt = 0;          // Neigung → Lenkung (-1..1)
+  var gasLevel = 1;      // Gas-Stärke aus der Daumenposition (0.3..1)
   var tiltSeen = false;
   var lastSent = { s: 9, g: 9, b: 9 }, lastSentAt = 0;
   var thumbs = {};
@@ -201,6 +205,7 @@
         if (!current()) return;
         opened = true;
         send({ t: 'join', pid: pid, name: me.name, avatar: me.avatar, car: me.car });
+        send({ t: 'opt', sens: opts.sens });
       },
       onData: function (msg) { if (current()) onMessage(msg); },
       onClose: function (reason, detail) {
@@ -289,6 +294,11 @@
     render();
   }
 
+  function surfaceText() {
+    var t = state && state.settings ? getTrack(state.settings.track) : null;
+    return (t && SURFACE[t.theme]) || 'Abseits!';
+  }
+
   function onStatus(m) {
     var prev = rs;
     rs = m;
@@ -304,7 +314,10 @@
     } else {
       el.innerHTML = '<span class="pos">P' + m.pos + '<small>/' + m.n + '</small></span>' +
         '<span class="lp">Runde ' + m.lap + '/' + m.laps + (m.last ? ' · ⏱ ' + fmtTime(m.last) : '') + '</span>' +
-        (m.onRoad ? '' : '<span class="grass">Gras!</span>');
+        (m.boost ? '<span class="fx boost">🚀 Turbo!</span>'
+          : m.air ? '<span class="fx air">Sprung!</span>'
+          : m.rev ? '<span class="fx rev">↩ Rückwärts</span>'
+          : m.onRoad ? '' : '<span class="grass">' + surfaceText() + '</span>');
       if (prev && prev.ph === 'countdown' && m.ph === 'race') buzz(200);
     }
     var c = $('ctrl');
@@ -415,7 +428,10 @@
       '<div class="seg" id="steerSeg"><button data-steer="buttons"' + (opts.steer === 'buttons' ? ' class="sel"' : '') + '>◀ ▶ Tasten</button>' +
       '<button data-steer="tilt"' + (opts.steer === 'tilt' ? ' class="sel"' : '') + '>📱 Neigen</button></div>' +
       '<label class="tog"><input type="checkbox" id="autogas"' + (opts.autoGas ? ' checked' : '') + '> Auto-Gas (nur lenken und bremsen)</label>' +
-      '<div class="muted small" id="tiltInfo"></div></div>';
+      '<div class="muted small" id="tiltInfo"></div>' +
+      '<div class="sens-row">Lenkung: <div class="seg" id="sensSeg">' + SENS_LABEL.map(function (l, i) {
+        return '<button data-sens="' + i + '"' + (opts.sens === i ? ' class="sel"' : '') + '>' + l + '</button>';
+      }).join('') + '</div></div></div>';
   }
 
   function bindControls() {
@@ -430,8 +446,20 @@
         tiltInfo();
       };
     }
+    var sb = app.querySelectorAll('[data-sens]');
+    for (var j = 0; j < sb.length; j++) {
+      sb[j].onclick = function () {
+        setSens(parseInt(this.getAttribute('data-sens'), 10));
+        for (var k = 0; k < sb.length; k++) sb[k].classList.toggle('sel', sb[k] === this);
+      };
+    }
     $('autogas').onchange = function () { opts.autoGas = this.checked; store.set('autogas', opts.autoGas ? '1' : '0'); };
     tiltInfo();
+  }
+  function setSens(v) {
+    opts.sens = v;
+    store.set('sens', String(v));
+    send({ t: 'opt', sens: v });
   }
   function tiltInfo() {
     var el = $('tiltInfo');
@@ -539,13 +567,14 @@
         '</div><button class="mini" id="inv">↔ Richtung umkehren</button></div>'
       : '<button class="pad steer" data-k="L">◀</button><button class="pad steer" data-k="R">▶</button>';
     var right = opts.autoGas
-      ? '<button class="pad brake big" data-k="B">Bremse</button>'
-      : '<button class="pad brake" data-k="B">Bremse</button><button class="pad gas" data-k="G">Gas</button>';
+      ? '<button class="pad brake big" data-k="B">Bremse<small>halten = ↩ rückwärts</small></button>'
+      : '<button class="pad brake" data-k="B">Bremse<small>↩ rückwärts</small></button>' +
+        '<button class="pad gas" data-k="G"><span class="glevel" id="glevel"></span><span class="glab">Gas<small>↑ mehr · ↓ weniger</small></span></button>';
     app.innerHTML =
       '<div id="ctrl" class="ctrl' + (tiltMode ? ' tilt' : '') + '" style="--me:' + state.me.color + '">' +
       '<div class="cbar"><span class="cme">' + esc(state.me.avatar) + ' ' + esc(state.me.name) + '</span>' +
       '<span id="status" class="status">Gleich geht\'s los …</span>' +
-      '<span><button class="cbtn" id="fs">⛶</button><button class="cbtn" id="opt">⚙️</button><button class="cbtn" id="pz">⏸</button></span></div>' +
+      '<span><button class="cbtn" id="sens" title="Lenk-Empfindlichkeit">🎚 ' + SENS_LABEL[opts.sens] + '</button><button class="cbtn" id="fs">⛶</button><button class="cbtn" id="opt">⚙️</button><button class="cbtn" id="pz">⏸</button></span></div>' +
       '<div class="cpads"><div class="cleft">' + left + '</div><div class="cright">' + right + '</div></div>' +
       '<div class="rotate-hint">↻ Handy quer halten</div>' +
       '</div>';
@@ -555,6 +584,7 @@
       c.addEventListener(ev, onTouch, { passive: false });
     });
     c.addEventListener('mousedown', onMouse);
+    c.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
     c.oncontextmenu = function () { return false; };
     $('pz').onclick = function () { buzz(20); send({ t: 'pause' }); };
@@ -565,6 +595,12 @@
       store.set('steer', opts.steer);
       renderController();
     };
+    $('sens').onclick = function () {
+      setSens((opts.sens + 1) % 3);
+      this.textContent = '🎚 ' + SENS_LABEL[opts.sens];
+      buzz(15);
+    };
+    showGas();
     var inv = $('inv');
     if (inv) inv.onclick = function () { opts.invert = !opts.invert; store.set('invert', opts.invert ? '1' : '0'); buzz(20); };
   }
@@ -578,17 +614,40 @@
     for (var i = 0; i < e.touches.length; i++) {
       var el = document.elementFromPoint(e.touches[i].clientX, e.touches[i].clientY);
       var b = el && el.closest ? el.closest('[data-k]') : null;
-      if (b) k[b.getAttribute('data-k')] = true;
+      if (b) {
+        k[b.getAttribute('data-k')] = true;
+        if (b.getAttribute('data-k') === 'G') gasFrom(b, e.touches[i].clientY);
+      }
     }
     setKeys(k);
+    pushInput(false);
+  }
+  // Daumen oben auf dem Gas-Feld = Vollgas, weiter unten = weniger
+  function gasFrom(el, y) {
+    var r = el.getBoundingClientRect();
+    var f = (y - r.top) / Math.max(1, r.height);              // 0 oben … 1 unten
+    var v = f <= 0.25 ? 1 : 1 - (f - 0.25) / 0.75 * 0.7;      // 1 … 0.3
+    v = Math.round(Math.max(0.3, Math.min(1, v)) * 20) / 20;
+    if (v !== gasLevel) { gasLevel = v; showGas(); }
+  }
+  function showGas() {
+    var l = $('glevel'), g = app.querySelector('.pad.gas');
+    if (l) l.style.height = Math.round(gasLevel * 100) + '%';
+    if (g) g.classList.toggle('full', gasLevel >= 0.95);
   }
   var mouseKey = null;
   function onMouse(e) {
     var b = e.target.closest && e.target.closest('[data-k]');
     if (!b) return;
     mouseKey = b.getAttribute('data-k');
+    if (mouseKey === 'G') gasFrom(b, e.clientY);
     var k = {}; k[mouseKey] = true;
     setKeys(k);
+  }
+  function onMouseMove(e) {
+    if (mouseKey !== 'G') return;
+    var b = app.querySelector('.pad.gas');
+    if (b) gasFrom(b, e.clientY);
   }
   function onMouseUp() { if (mouseKey) { mouseKey = null; setKeys({}); } }
 
@@ -606,8 +665,8 @@
   function currentInput() {
     var s = opts.steer === 'tilt' ? tilt : (keys.R ? 1 : 0) - (keys.L ? 1 : 0);
     var b = keys.B ? 1 : 0;
-    var g = opts.autoGas ? (b ? 0 : 1) : (keys.G ? 1 : 0);
-    return { s: Math.round(s * 100) / 100, g: g, b: b };
+    var g = opts.autoGas ? (b ? 0 : 1) : (keys.G ? gasLevel : 0);
+    return { s: Math.round(s * 100) / 100, g: Math.round(g * 100) / 100, b: b };
   }
 
   function pushInput(force) {
@@ -656,8 +715,10 @@
     if (Math.hypot(gx, gy) < 0.25) th = 0;                    // flach hingelegt: geradeaus
     var deg = th * 180 / Math.PI;
     if (opts.invert) deg = -deg;
-    var dead = 3, full = 30;
-    var v = Math.abs(deg) < dead ? 0 : (deg - Math.sign(deg) * dead) / (full - dead);
+    // Sanft: mehr Drehen nötig und feinere Mitte, Direkt: wie vorher
+    var dead = 3, full = [40, 32, 25][opts.sens], curve = [1.6, 1.3, 1.0][opts.sens];
+    var v = Math.abs(deg) < dead ? 0 : (Math.abs(deg) - dead) / (full - dead);
+    v = Math.pow(Math.min(1, v), curve) * Math.sign(deg);
     tilt = Math.max(-1, Math.min(1, v));
     var w = $('wheel');
     if (w) w.style.transform = 'rotate(' + Math.round(tilt * 90) + 'deg)';

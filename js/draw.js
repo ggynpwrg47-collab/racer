@@ -159,7 +159,49 @@ var Draw = (function () {
     }
 
     drawStart(ctx, geo);
+    drawFeatures(ctx, geo);
     if (!opts.noDeco) drawDeco(ctx, track, geo, th, rand);
+  }
+
+  // Turbofelder (Pfeile) und Sprungrampen
+  function featureRect(geo, f) {
+    var s = geo.s, N = geo.N, mid = s[(f.i + (f.len >> 1)) % N];
+    var x = mid.x - Math.sin(mid.a) * f.off, y = mid.y + Math.cos(mid.a) * f.off;
+    return { x: x, y: y, a: mid.a, l: f.len * geo.step, w: f.hw * 2 };
+  }
+  function drawFeatures(ctx, geo) {
+    (geo.features || []).forEach(function (f) {
+      var r = featureRect(geo, f);
+      ctx.save();
+      ctx.translate(r.x, r.y);
+      ctx.rotate(r.a);
+      if (f.type === 'boost') {
+        ctx.fillStyle = '#ff9f1c';
+        rrect(ctx, -r.l / 2, -r.w / 2, r.l, r.w, 5); ctx.fill();
+        ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 2;
+        rrect(ctx, -r.l / 2, -r.w / 2, r.l, r.w, 5); ctx.stroke();
+        ctx.fillStyle = '#fff6d0';
+        for (var k = 0; k < 3; k++) {                 // Pfeile in Fahrtrichtung
+          var x0 = -r.l / 2 + 7 + k * 13;
+          ctx.beginPath();
+          ctx.moveTo(x0, -r.w / 2 + 4); ctx.lineTo(x0 + 9, 0); ctx.lineTo(x0, r.w / 2 - 4);
+          ctx.lineTo(x0 + 4, r.w / 2 - 4); ctx.lineTo(x0 + 13, 0); ctx.lineTo(x0 + 4, -r.w / 2 + 4);
+          ctx.closePath(); ctx.fill();
+        }
+      } else {
+        var g = ctx.createLinearGradient(-r.l / 2, 0, r.l / 2, 0);
+        g.addColorStop(0, '#6b4a2b'); g.addColorStop(1, '#d9a066');
+        ctx.fillStyle = g;
+        ctx.fillRect(-r.l / 2, -r.w / 2, r.l, r.w);
+        ctx.fillStyle = '#111';
+        ctx.fillRect(r.l / 2 - 4, -r.w / 2, 4, r.w);
+        ctx.fillStyle = '#ffd23f';
+        for (var q = -r.w / 2; q < r.w / 2; q += 8) ctx.fillRect(r.l / 2 - 4, q, 4, 4);
+        ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1.5;
+        for (var t = -r.l / 2 + 8; t < r.l / 2 - 4; t += 8) { ctx.beginPath(); ctx.moveTo(t, -r.w / 2); ctx.lineTo(t, r.w / 2); ctx.stroke(); }
+      }
+      ctx.restore();
+    });
   }
 
   function drawStart(ctx, geo) {
@@ -427,6 +469,15 @@ var Draw = (function () {
       ctx.fillStyle = '#fff6b0';
       ctx.fillRect(14, -7, 2, 3.5); ctx.fillRect(14, 3.5, 2, 3.5);
     }
+    if (opts.flame) {                             // Auspuffflammen bei Vollgas
+      var fl = opts.flame * (0.75 + Math.random() * 0.5);
+      [-Wd / 4, Wd / 4].forEach(function (yy) {
+        ctx.fillStyle = 'rgba(255,120,20,0.9)';
+        ctx.beginPath(); ctx.moveTo(-L / 2, yy - 2.6); ctx.lineTo(-L / 2 - 12 * fl, yy); ctx.lineTo(-L / 2, yy + 2.6); ctx.fill();
+        ctx.fillStyle = 'rgba(255,240,140,0.95)';
+        ctx.beginPath(); ctx.moveTo(-L / 2, yy - 1.3); ctx.lineTo(-L / 2 - 6 * fl, yy); ctx.lineTo(-L / 2, yy + 1.3); ctx.fill();
+      });
+    }
     if (opts.brake) {                             // Bremslichter
       ctx.fillStyle = '#ff2a2a';
       ctx.fillRect(-L / 2 - 1, -Wd / 2 + 1.5, 2.5, 3);
@@ -435,5 +486,5 @@ var Draw = (function () {
     ctx.restore();
   }
 
-  return { W: W, H: H, THEMES: THEMES, drawTrack: drawTrack, distToTrack: distToTrack, rng: rng, hash: hash, drawCar: drawCar, shade: shade, rrect: rrect };
+  return { W: W, H: H, THEMES: THEMES, drawTrack: drawTrack, featureRect: featureRect, distToTrack: distToTrack, rng: rng, hash: hash, drawCar: drawCar, shade: shade, rrect: rrect };
 })();

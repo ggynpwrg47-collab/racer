@@ -91,6 +91,21 @@ var Sound = (function () {
     lap: function () { tone(784, 0, 0.12, 'triangle', 0.12); tone(1047, 0.1, 0.2, 'triangle', 0.12); },
     finalLap: function () { [659, 784, 988, 1319].forEach(function (f, i) { tone(f, i * 0.1, 0.25, 'triangle', 0.13); }); },
     finish: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, i * 0.08, 0.3, 'square', 0.08); }); },
+    boost: function () {
+      var c = ac();
+      if (!c || muted) return;
+      var o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(220, t);
+      o.frequency.exponentialRampToValueAtTime(880, t + 0.35);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.1, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g); g.connect(c.destination);
+      o.start(t); o.stop(t + 0.55);
+    },
+    jump: function () { tone(330, 0, 0.12, 'triangle', 0.12); tone(523, 0.08, 0.2, 'triangle', 0.12); },
+    land: function (s) { noise(0.22, Math.min(0.5, 0.15 + (s || 200) / 900), 300); },
     bump: function (s) { noise(0.18, Math.min(0.45, 0.12 + (s || 100) / 600), 500); },
     fanfare: function () {
       [523, 523, 523, 659, 784, 659, 784, 1047].forEach(function (f, i) {
