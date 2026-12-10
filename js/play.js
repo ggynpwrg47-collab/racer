@@ -314,6 +314,11 @@
   function renderPause() {
     var html = '<div class="big-emoji">⏸</div><h1>Pause</h1>' +
       '<button class="btn" id="resume">▶ Weiter fahren</button>';
+    if (state.vip && state.views && state.views.length > 1) {
+      html += '<div class="seg pview">' + state.views.map(function (v) {
+        return '<button data-pview="' + v + '"' + (state.settings.view === v ? ' class="sel"' : '') + '>' + VIEW_LABEL[v] + '</button>';
+      }).join('') + '</div>';
+    }
     if (state.vip) {
       html += '<button class="btn ghost" id="menu">🏠 Rennen beenden</button>' +
         '<div class="muted small">Zurück zur Streckenwahl, alle Fahrer bleiben im Raum.</div>';
@@ -322,6 +327,11 @@
     }
     showOverlay(html);
     $('resume').onclick = function () { send({ t: 'resume' }); };
+    var pv = overlay.querySelectorAll('[data-pview]');
+    for (var i = 0; i < pv.length; i++) pv[i].onclick = function () {
+      send({ t: 'view', view: this.getAttribute('data-pview') });
+      for (var j = 0; j < pv.length; j++) pv[j].classList.toggle('sel', pv[j] === this);
+    };
     var m = $('menu');
     if (m) m.onclick = function () {
       if (m.getAttribute('data-sure')) { send({ t: 'menu' }); return; }
@@ -443,6 +453,7 @@
         '<div class="sect">Computer-Gegner</div><div class="seg">' + [0, 1, 2, 3, 4].map(function (n) {
           return '<button data-bots="' + n + '"' + (s.settings.bots === n ? ' class="sel"' : '') + '>' + (n || 'keine') + '</button>';
         }).join('') + '</div>' +
+        viewSeg(s) +
         '<button class="btn start" id="start">🏁 Rennen starten (' + s.players.length + ' ' + (s.players.length === 1 ? 'Fahrer' : 'Fahrer') + ')</button>';
     } else {
       var vip = s.players.filter(function (p) { return p.vip; })[0];
@@ -460,6 +471,8 @@
     for (var j = 0; j < lb.length; j++) lb[j].onclick = function () { send({ t: 'set', laps: +this.getAttribute('data-laps') }); };
     var bb = app.querySelectorAll('[data-bots]');
     for (var k = 0; k < bb.length; k++) bb[k].onclick = function () { send({ t: 'set', bots: +this.getAttribute('data-bots') }); };
+    var vb = app.querySelectorAll('[data-view]');
+    for (var v = 0; v < vb.length; v++) vb[v].onclick = function () { send({ t: 'set', view: this.getAttribute('data-view') }); };
     var st = $('start');
     if (st) st.onclick = function () {
       buzz(40);
@@ -467,6 +480,19 @@
       goFullscreen();
       send({ t: 'start' });
     };
+  }
+
+  var VIEW_LABEL = { '3d': '🎥 3D', chase: '🏎️ Verfolger', '2d': '🗺️ 2D' };
+  var VIEW_HINT = {
+    '3d': 'Schwebende Kamera über dem Feld – alle auf einem Bild.',
+    chase: 'Jeder Fahrer bekommt seine eigene Kamera hinter dem Auto (geteilter Bildschirm, bis 4 Fahrer).',
+    '2d': 'Klassisch von oben, läuft auch auf schwachen Fernsehern.'
+  };
+  function viewSeg(s) {
+    if (!s.views || s.views.length < 2) return '';
+    return '<div class="sect">Ansicht am Fernseher</div><div class="seg">' + s.views.map(function (v) {
+      return '<button data-view="' + v + '"' + (s.settings.view === v ? ' class="sel"' : '') + '>' + VIEW_LABEL[v] + '</button>';
+    }).join('') + '</div><div class="muted small" style="margin:6px 4px 0">' + VIEW_HINT[s.settings.view] + '</div>';
   }
 
   function renderWaiting() {

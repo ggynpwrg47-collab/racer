@@ -13,6 +13,14 @@ Läuft komplett im Browser, ohne eigenen Server und ohne App-Installation (gleic
 4. Nach dem Rennen: **Nochmal fahren** oder **andere Strecke**. Die Punkte laufen als Gesamtwertung weiter
    (10, 8, 6, 5, 4, 3, 2, 1). Wer in der Gesamtwertung vorne liegt, startet beim nächsten Rennen weiter hinten.
 
+**Ansicht am Fernseher** (wählt die Spielleitung in der Lobby oder im Pausenmenü, am TV mit `V`):
+- 🎥 **3D-Übersicht** (Standard): schwebende Kamera schräg über der Strecke, alle auf einem Bild
+- 🏎️ **3D-Verfolger**: jeder Fahrer bekommt seine eigene Kamera hinter dem Auto – geteilter Bildschirm für
+  2 Fahrer (oben/unten) oder 3–4 Fahrer (Viertel, bei 3 zeigt das freie Viertel die Übersicht).
+  Bei mehr als 4 Fahrern wird automatisch die Übersicht gezeigt.
+- 🗺️ **2D von oben**: klassisch, läuft auch auf schwachen Fernsehern. Kann der TV-Browser kein WebGL 2,
+  gibt es automatisch nur diese Ansicht.
+
 Das Rennen endet, wenn alle im Ziel sind, spätestens **25 Sekunden nach dem Sieger**.
 
 **Steuerung am Handy** (am besten quer halten):
@@ -21,7 +29,7 @@ Das Rennen endet, wenn alle im Ziel sind, spätestens **25 Sekunden nach dem Sie
 - **Auto-Gas:** Das Auto gibt selbst Gas, man lenkt und bremst nur. Gut für Kinder.
 - ⏸ pausiert das Rennen für alle, ⛶ schaltet auf Vollbild. Bei Zusammenstößen vibriert das Handy.
 
-**Am TV/Laptop:** `Enter` = Start/Nochmal · `P` = Pause · `Esc` = Rennen beenden · `F` = Vollbild · `M` = Ton an/aus
+**Am TV/Laptop:** `Enter` = Start/Nochmal · `V` = Ansicht wechseln · `P` = Pause · `Esc` = Rennen beenden · `F` = Vollbild · `M` = Ton an/aus
 
 ## Autos
 
@@ -58,10 +66,13 @@ auseinanderliegen, sonst überlappen die Auslaufzonen. Themen: `grass`, `desert`
 - Reines HTML/CSS/JavaScript, kein Build-Schritt
 - **TV (`tv.html`)**: Fahrphysik (Antrieb, Seitenhaftung/Driften, Zusammenstöße) mit 60 Takten pro Sekunde,
   Zeichnen auf einem Canvas, Rundenzählung und Platzierung ([`js/race.js`](js/race.js), [`js/draw.js`](js/draw.js))
+- **3D** ([`js/view3d.js`](js/view3d.js)) mit [Three.js](https://threejs.org) (r187, `vendor/three.min.js`, MIT-Lizenz):
+  Die Physik bleibt in 2D, die 3D-Ansicht stellt sie nur dar. Der Boden ist die 2D-Strecke als Textur,
+  darauf stehen Autos, Bäume, Häuser, Mauern und der Startbogen als einfache 3D-Modelle.
 - **Handy (`play.html`)**: schickt nur Lenkung/Gas/Bremse (bei Änderung, sonst 4× pro Sekunde) und bekommt
   Platz und Runde zurück
 - Verbindung TV ↔ Handys per **WebRTC** ([PeerJS](https://peerjs.com)), QR-Code mit
-  [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), beide in `vendor/` (MIT-Lizenz)
+  [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), alle Bibliotheken in `vendor/` (MIT-Lizenz)
 - Töne werden im Browser erzeugt, keine Audiodateien
 
 ### Lokal testen (ohne Internet, mehrere Tabs)

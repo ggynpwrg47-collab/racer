@@ -435,5 +435,5 @@ var Draw = (function () {
     ctx.restore();
   }
 
-  return { W: W, H: H, THEMES: THEMES, drawTrack: drawTrack, drawCar: drawCar, shade: shade, rrect: rrect };
+  return { W: W, H: H, THEMES: THEMES, drawTrack: drawTrack, distToTrack: distToTrack, rng: rng, hash: hash, drawCar: drawCar, shade: shade, rrect: rrect };
 })();

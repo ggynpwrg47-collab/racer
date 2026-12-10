@@ -21,7 +21,13 @@
   var connToPid = {};
   var vipId = null;
   var phase = 'connecting';  // connecting | lobby | race | results | error
-  var settings = { track: TRACKS[0].id, laps: 3, bots: 0 };
+  var can3d = typeof View3D !== 'undefined' && View3D.supported();
+  var VIEWS = can3d ? ['3d', 'chase', '2d'] : ['2d'];
+  var VIEW_NAMES = { '2d': '2D von oben', '3d': '3D-Übersicht', chase: '3D-Verfolger' };
+  var settings = { track: TRACKS[0].id, laps: 3, bots: 0, view: VIEWS[0] };
+  var use3d = false;
+  var gl = document.getElementById('gl');
+  var vpov = document.getElementById('vpov');
   var race = null;
   var paused = false;
   var botPoints = {};        // Gesamtpunkte der Computerfahrer
@@ -185,8 +191,11 @@
       if (msg.track) settings.track = getTrack(msg.track).id;
       if (LAP_CHOICES.indexOf(msg.laps) >= 0) settings.laps = msg.laps;
       if (msg.bots >= 0 && msg.bots <= 4) settings.bots = msg.bots | 0;
+      if (VIEWS.indexOf(msg.view) >= 0) settings.view = msg.view;
       broadcast();
       render();
+    } else if (t === 'view' && isVip && VIEWS.indexOf(msg.view) >= 0) {
+      setView(msg.view);
     } else if (t === 'start' && isVip && phase === 'lobby') {
       startRace();
     } else if (t === 'pause' && phase === 'race') {
@@ -205,7 +214,7 @@
     var s = {
       t: 'state', phase: phase, paused: paused, vip: p.id === vipId,
       me: { name: p.name, avatar: p.avatar, color: p.color, car: p.car, points: p.points },
-      settings: settings, inRace: !!carOf(p.id),
+      settings: settings, inRace: !!carOf(p.id), views: VIEWS,
       players: connected().map(function (x) {
         return { name: x.name, avatar: x.avatar, color: x.color, car: x.car, vip: x.id === vipId };
       })
@@ -269,6 +278,7 @@
     acc = 0;
     app.innerHTML = '';
     stage.classList.remove('hidden');
+    prepare3d();
     resize();
     Sound.engineStart();
     broadcast();
@@ -308,6 +318,7 @@
     paused = false;
     Sound.engineStop();
     stage.classList.add('hidden');
+    vpov.innerHTML = ''; vpov.__html = '';
     phase = 'lobby';
     players = players.filter(function (p) { return p.connId; });
     pickVip();
@@ -398,6 +409,38 @@
     ev.length = 0;
   }
 
+  /* ------------------------------------------------------------ Ansicht (2D / 3D) */
+  function prepare3d() {
+    use3d = false;
+    if (settings.view !== '2d' && race && View3D.init(gl, vpov)) {
+      try {
+        View3D.build(race.track);
+        use3d = true;
+      } catch (e) {
+        window.__crErrors.push('3D: ' + (e && e.message));
+      }
+    }
+    gl.classList.toggle('hidden', !use3d);
+    hud.classList.toggle('hud3d', use3d);
+    cv.classList.toggle('hidden', use3d);
+    vpov.innerHTML = '';
+    vpov.__html = '';
+  }
+
+  function setView(v) {
+    settings.view = v;
+    if (race) { prepare3d(); resize(); }
+    if (phase === 'race') showBanner(VIEW_NAMES[v], 1200, 'final');
+    if (phase === 'lobby') render();
+    broadcast();
+  }
+
+  // Wer bekommt in der Verfolger-Ansicht eine eigene Kamera? (nur bis 4 Fahrer)
+  function chaseIds() {
+    var ids = race.cars.filter(function (c) { return !c.bot; }).map(function (c) { return c.id; });
+    return ids.length <= 4 ? ids : [];
+  }
+
   /* ------------------------------------------------------------ Zeichnen */
   function resize() {
     if (!race) return;
@@ -410,6 +453,7 @@
     cv.style.height = h + 'px';
     var s = Math.min(cv.width / Draw.W, cv.height / Draw.H);
     view = { s: s, ox: (cv.width - Draw.W * s) / 2, oy: (cv.height - Draw.H * s) / 2, dpr: dpr };
+    if (use3d) View3D.resize(w, h, dpr);
     bg = document.createElement('canvas');
     bg.width = cv.width; bg.height = cv.height;
     var b = bg.getContext('2d');
@@ -476,6 +520,14 @@
   }
 
   function draw() {
+    if (use3d) {
+      var follow = settings.view === 'chase' ? chaseIds() : [];
+      hud.classList.toggle('hidden', follow.length > 0 && phase === 'race');
+      var hudFrac = (400 * view.s / view.dpr + view.ox / view.dpr) / window.innerWidth;
+      View3D.render(race, follow.length ? 'chase' : 'overview', follow, phase === 'race' ? hudFrac : 0);
+      return;
+    }
+    hud.classList.remove('hidden');
     var s = view.s;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(bg, 0, 0);
@@ -536,7 +588,7 @@
       '<div class="hbig"><span>Runde <b>' + lap + '</b>/' + race.laps + '</span><span class="htime">' + fmtTime(race.t) + '</span></div>' +
       wait +
       '<div class="hlist">' + rows + '</div>' +
-      '<div class="hfoot">Raum <b>' + code + '</b> · P = Pause</div>';
+      '<div class="hfoot">Raum <b>' + code + '</b> · P = Pause' + (VIEWS.length > 1 ? ' · V = Ansicht' : '') + '</div>';
   }
 
   var bannerTimer = null;
@@ -671,7 +723,8 @@
       '<div class="tinfo"><div class="tname">' + t.icon + ' ' + esc(t.name) + '</div>' +
       '<div class="tdesc">' + esc(t.desc) + '</div>' +
       '<div class="tmeta"><span>Schwierigkeit ' + stars(t.diff) + '</span><span>🔁 ' + settings.laps + ' Runden</span>' +
-      '<span>🤖 ' + (settings.bots ? settings.bots + ' Computer-Gegner' : 'keine Computer-Gegner') + '</span></div></div></div>' +
+      '<span>🤖 ' + (settings.bots ? settings.bots + ' Computer-Gegner' : 'keine Computer-Gegner') + '</span>' +
+      '<span>🎥 ' + VIEW_NAMES[settings.view] + (VIEWS.length > 1 ? ' <small class="muted">(V)</small>' : '') + '</span></div></div></div>' +
       '<div class="player-grid">' + slots + '</div>' +
       '<div class="hint">' + hint + '</div>' + cup +
       '</div></div>';
@@ -709,6 +762,8 @@
       else if (document.exitFullscreen) document.exitFullscreen();
     } else if (k === 'm' || k === 'M') {
       toggleMute();
+    } else if (k === 'v' || k === 'V') {
+      if (phase === 'lobby' || phase === 'race') setView(VIEWS[(VIEWS.indexOf(settings.view) + 1) % VIEWS.length]);
     } else if (k === 'p' || k === 'P') {
       if (paused) resume(); else pause();
     } else if (k === 'Escape') {
