@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Couch Racer</title>
+<meta name="theme-color" content="#10131f">
+<link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body class="home">
+<div class="bgfx"></div>
+<div class="wrap">
+  <h1 class="logo">Couch Racer</h1>
+  <p>Das Rennspiel für den Fernseher: Der TV zeigt die Strecke, eure Handys sind die Lenkräder.</p>
+  <div class="carrow">🏎️ 🚗 🚙</div>
+  <div class="choices">
+    <a class="choice" href="tv.html" id="tvLink">
+      <b>📺 Auf diesem Bildschirm starten</b>
+      <span>Auf dem TV oder Laptop öffnen. Hier fahren die Autos.</span>
+    </a>
+    <a class="choice" href="play.html" id="playLink">
+      <b>📱 Mitfahren</b>
+      <span>Auf dem Handy öffnen und den Raum-Code vom Fernseher eingeben.</span>
+    </a>
+  </div>
+  <p style="margin-top:32px;font-size:15px">Tipp: Alle Geräte am besten im selben WLAN.</p>
+</div>
+<script>
+  // ?local (Testmodus) an die Links weitergeben
+  if (/[?&]local\b/.test(location.search)) {
+    document.getElementById('tvLink').href += '?local';
+    document.getElementById('playLink').href += '?local';
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Couch Racer – TV</title>
+<meta name="theme-color" content="#10131f">
+<link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body class="tv">
+<div class="bgfx"></div>
+<div id="stage" class="hidden">
+  <canvas id="cv"></canvas>
+  <div id="hud"></div>
+  <div id="banner"></div>
+</div>
+<div id="app"></div>
+<script>
+  window.__crErrors = [];
+  window.onerror = function (msg, src) {
+    window.__crErrors.push(String(msg).slice(0, 120) + (src ? ' (' + String(src).split('/').pop() + ')' : ''));
+  };
+</script>
+<script src="vendor/peerjs.min.js?v=1"></script>
+<script src="vendor/qrcode.js?v=1"></script>
+<script src="js/net.js?v=1"></script>
+<script src="js/sound.js?v=1"></script>
+<script src="js/data.js?v=1"></script>
+<script src="js/draw.js?v=1"></script>
+<script src="js/race.js?v=1"></script>
+<script src="js/tv.js?v=1"></script>
+</body>
+</html>
